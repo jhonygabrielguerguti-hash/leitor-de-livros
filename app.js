@@ -478,12 +478,18 @@ function telaBiblioteca() {
         <button class="sync" id="sync" style="background:none;border:0;padding:0"></button></div>
       <button class="avatar" id="conta" aria-label="Conta">${esc((c.nome || c.email)[0].toUpperCase())}</button>
     </div>
+    ${instalacao.evento ? `<button class="cartao instalar" id="instalar"><span class="icone-app">📲</span>
+      <span class="texto"><b>Instalar o app</b><span>Abra pelo ícone na tela inicial, em tela cheia</span></span><span class="seta">›</span></button>` : ''}
     ${ultimo ? cartaoContinuar(ultimo) : ''}
     <h2>Livros</h2>
     <div class="livros">${cats.length ? cats.map(cartaoLivro).join('') :
       `<div class="vazio cartao"><div class="grande">📚</div><p><b>Nenhum livro ainda</b></p>
         <p class="pequeno" style="margin-top:6px">No computador, abra o seu perfil, clique em <b>Conectar ao Google</b> e adicione um livro. Ele aparece aqui sozinho.</p></div>`}</div>`;
   atualizarSync();
+  const inst = $('#instalar'); if (inst) inst.onclick = async () => {
+    const e = instalacao.evento; instalacao.evento = null;
+    e.prompt(); await e.userChoice.catch(() => {}); desenhar();
+  };
   $('#sync').onclick = () => sincronizar(true);
   $('#conta').onclick = () => folha(`<h3>${esc(c.nome || '')}</h3><p>${esc(c.email)}</p><div class="opcoes">
     <button id="f-sync">⟳ Sincronizar agora</button><button id="f-sair" style="color:var(--erro)">Sair da conta</button></div>`, f => {
@@ -575,6 +581,11 @@ function atualizarRede() {
 addEventListener('online', atualizarRede); addEventListener('offline', atualizarRede);
 addEventListener('hashchange', () => { window.scrollTo(0, 0); desenhar(); });
 if (navigator.storage?.persist) navigator.storage.persist();
+
+// Instalar na tela inicial: o Chrome avisa quando o app pode ser instalado; mostramos um botão próprio.
+const instalacao = { evento: null };
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); instalacao.evento = e; desenhar(true); });
+addEventListener('appinstalled', () => { instalacao.evento = null; desenhar(true); aviso('App instalado. Abra pelo ícone na tela inicial.'); });
 
 // Atualização: a versão nova fica esperando. Só troca quando a pessoa toca em "Atualizar".
 let atualizando = false;
