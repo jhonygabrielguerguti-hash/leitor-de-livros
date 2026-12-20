@@ -563,7 +563,7 @@ async function processarFoto(id) {
         const texto = await (await drive(`${API}/${props.texto}?alt=media`)).text();
         await guardar(chaveFotoAudio(id), mp3, 'audio/mpeg');
         atualizarItemFoto(id, { estado: 'pronto', origem: 'computador', texto: texto.slice(0, 20000),
-          duracao: +props.duracao || 0, mensagem: '' });
+          duracao: +props.duracao || 0, mensagem: '', traduzidoDe: props.traduzido_de || '' });
         return tocarFoto(id);
       } catch { break; }
     }
@@ -661,7 +661,9 @@ async function lerNoCelular(id, motivo) {
     if ((texto.match(/[\p{L}\p{N}]/gu) || []).length < 3) {
       return atualizarItemFoto(id, { estado: 'erro', mensagem: 'Não encontrei texto nessa foto. Tente com a página mais perto e bem iluminada.' });
     }
-    atualizarItemFoto(id, { estado: 'pronto', origem: 'celular', texto: texto.slice(0, 20000), mensagem: '' });
+    // sem o computador não há tradução: página em outro idioma é lida com uma voz desse idioma
+    atualizarItemFoto(id, { estado: 'pronto', origem: 'celular', texto: texto.slice(0, 20000), mensagem: '',
+      idioma: detectarIdioma(texto) });
     tocarFoto(id);
   } catch (e) {
     atualizarItemFoto(id, { estado: 'erro', mensagem: navigator.onLine ? 'Não consegui ler a foto no celular.' :
@@ -675,15 +677,35 @@ const somFoto = new Audio();
 const falaFoto = { id: null, frases: [], i: 0, falando: false };
 const fotoTocando = () => (!somFoto.paused && somFoto.dataset.id) || (falaFoto.falando && falaFoto.id) || null;
 
-function vozPortugues() {
-  const vozes = speechSynthesis.getVoices().filter(v => /^pt(-|_)BR/i.test(v.lang));
-  return vozes.find(v => /google/i.test(v.name)) || vozes[0] || null;
+const IDIOMA_FALA = { pt: 'pt-BR', en: 'en-US', es: 'es-ES', fr: 'fr-FR', it: 'it-IT', de: 'de-DE' };
+const NOMES_IDIOMA = { en: 'inglês', es: 'espanhol', fr: 'francês', it: 'italiano', de: 'alemão' };
+const PALAVRAS_COMUNS = {
+  pt: 'de que não uma para com os no se na por mais as dos como mas ao ele das à seu sua ou quando muito também só pelo pela isso ela era você',
+  en: 'the of and to is was that for it with his on be at by this had not are but from have they which you were her she would their what',
+  es: 'el los del las por con una su al lo como más pero sus le ya porque esta cuando muy sin sobre también hasta hay donde',
+  fr: 'le et les des du une est pour qui dans par plus pas au sur ne il sont avec elle mais nous tout je être cette',
+  it: 'di il che è non una con del della al lo più sono ma ha anche gli nel alla questo suo dei delle io essere',
+  de: 'der die und den von zu das mit sich des auf für ist im dem nicht ein eine als auch werden aus er hat dass',
+};
+function detectarIdioma(texto) {
+  const palavras = (texto.toLowerCase().match(/\p{L}+/gu) || []).slice(0, 3000);
+  if (palavras.length < 20) return 'pt';
+  const pontos = Object.entries(PALAVRAS_COMUNS).map(([c, l]) => { const s = new Set(l.split(' ')); return [c, palavras.filter(p => s.has(p)).length]; })
+    .sort((a, b) => b[1] - a[1]);
+  return pontos[0][1] >= palavras.length * 0.1 && pontos[0][1] > pontos[1][1] * 1.3 ? pontos[0][0] : 'pt';
+}
+
+function vozDoIdioma(idioma = 'pt') {
+  const prefixo = (IDIOMA_FALA[idioma] || 'pt-BR').replace('-', '[-_]');
+  const vozes = speechSynthesis.getVoices().filter(v => new RegExp('^' + prefixo, 'i').test(v.lang));
+  const mesmaLingua = vozes.length ? vozes : speechSynthesis.getVoices().filter(v => v.lang.toLowerCase().startsWith(idioma));
+  return mesmaLingua.find(v => /google/i.test(v.name)) || mesmaLingua[0] || null;
 }
 
 function falarDaFrase() {
   const u = new SpeechSynthesisUtterance(falaFoto.frases[falaFoto.i]);
-  u.lang = 'pt-BR'; u.rate = velocidade();
-  const v = vozPortugues(); if (v) u.voice = v;
+  u.lang = IDIOMA_FALA[falaFoto.idioma] || 'pt-BR'; u.rate = velocidade();
+  const v = vozDoIdioma(falaFoto.idioma); if (v) u.voice = v;
   u.onend = () => {
     if (!falaFoto.falando) return;
     falaFoto.i++;
@@ -719,7 +741,7 @@ async function tocarFoto(id) {
     }
     await somFoto.play().catch(() => {});
   } else {
-    if (falaFoto.id !== id) { falaFoto.id = id; falaFoto.i = 0; falaFoto.frases = (item.texto || '').split(/(?<=[.!?…:;])\s+|\n\n/).filter(f => f.trim()); }
+    if (falaFoto.id !== id) { falaFoto.id = id; falaFoto.i = 0; falaFoto.idioma = item.idioma || 'pt'; falaFoto.frases = (item.texto || '').split(/(?<=[.!?…:;])\s+|\n\n/).filter(f => f.trim()); }
     falaFoto.falando = true; falarDaFrase();
   }
   desenharFotos();
@@ -797,8 +819,10 @@ function desenharFotos() {
     const ativo = tocando === f.id;
     const quando = new Date(f.quando).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
     const trabalhando = ['enviando', 'computador', 'celular'].includes(f.estado);
-    const origem = f.origem === 'computador' ? '<span class="selo">🖥️ voz do computador</span>' :
-      f.origem === 'celular' ? '<span class="selo parcial">📱 voz do celular</span>' : '';
+    const origem = (f.origem === 'computador' ? '<span class="selo">🖥️ voz do computador</span>' :
+      f.origem === 'celular' ? '<span class="selo parcial">📱 voz do celular</span>' : '') +
+      (f.traduzidoDe ? ` <span class="selo">🌐 traduzido do ${NOMES_IDIOMA[f.traduzidoDe] || f.traduzidoDe}</span>` :
+        f.origem === 'celular' && f.idioma && f.idioma !== 'pt' ? ` <span class="selo parcial">🌐 em ${NOMES_IDIOMA[f.idioma] || f.idioma}, sem tradução</span>` : '');
     return `<div class="foto ${ativo ? 'ativa' : ''}">
       <img class="miniatura" src="${f.miniatura}" alt="">
       <div class="texto">

@@ -2,7 +2,7 @@
 // - Guarda o app no celular para abrir sem internet.
 // - Versão nova NÃO entra sozinha: fica esperando até a pessoa tocar em "Atualizar" (mensagem "atualizar").
 // Ao publicar uma versão nova, mude VERSAO.
-const VERSAO = '1.1.0';
+const VERSAO = '1.2.0';
 const CACHE_APP = 'leitor-app-' + VERSAO;
 // leitura de foto no celular (Tesseract.js, ~5 MB): guardada à parte para não baixar de novo a cada versão
 const CACHE_OCR = 'leitor-ocr-v1';
