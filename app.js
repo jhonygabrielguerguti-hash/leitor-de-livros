@@ -205,8 +205,10 @@ function atualizarSync() {
 
 // a janela do Google só pode abrir depois de um toque: o primeiro toque no app já sincroniza
 const estadoInteracao = { houve: false };
-document.addEventListener('click', () => {
+document.addEventListener('click', ev => {
   if (estadoInteracao.houve) return;
+  // o toque no "Baixar o app" é só para a instalação: se abrisse o login aqui, o Chrome recusaria instalar
+  if (ev.target.closest && ev.target.closest('#faixa-instalar')) return;
   estadoInteracao.houve = true;
   if (conta() && navigator.onLine && !temToken()) sincronizar();
 }, true);
@@ -587,10 +589,16 @@ function atualizarFaixaInstalar() {
 $('#btn-instalar').onclick = async () => {
   const e = instalacao.evento;
   if (!e) return;
-  instalacao.evento = null;
-  e.prompt();
-  await e.userChoice.catch(() => ({}));
+  try {
+    await e.prompt();  // abre a janela "Instalar app" do Chrome
+  } catch (erro) {
+    aviso('Não consegui abrir a instalação. Toque em "Baixar o app" de novo.');
+    return;  // mantém o botão: o pedido do Chrome continua valendo
+  }
+  const r = await e.userChoice.catch(() => ({}));
+  instalacao.evento = null;  // o Chrome só deixa usar o pedido uma vez
   atualizarFaixaInstalar();
+  if (r.outcome !== 'accepted') aviso('Instalação cancelada. O botão volta quando o Chrome permitir de novo.');
 };
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); instalacao.evento = e; atualizarFaixaInstalar(); });
 addEventListener('appinstalled', () => { instalacao.evento = null; atualizarFaixaInstalar(); aviso('App instalado. Abra pelo ícone Leitor na tela inicial.'); });
