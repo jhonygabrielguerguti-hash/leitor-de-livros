@@ -579,27 +579,21 @@ if (navigator.storage?.persist) navigator.storage.persist();
 // Instalar na tela inicial: faixa fixa no topo enquanto o app estiver aberto no navegador (não instalado).
 const instalacao = { evento: null };
 const abertoComoApp = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+// O botão "Instalar" abre direto a instalação do Chrome. Ele só aparece quando o Chrome permite instalar
+// (quando o app já está instalado no celular, o Chrome não oferece de novo e a faixa fica escondida).
 function atualizarFaixaInstalar() {
-  $('#faixa-instalar').hidden = abertoComoApp() || ler('instalado', false);
+  $('#faixa-instalar').hidden = abertoComoApp() || !instalacao.evento;
 }
 $('#btn-instalar').onclick = async () => {
   const e = instalacao.evento;
-  if (e) {  // o Chrome abre a janela "Instalar app"
-    instalacao.evento = null;
-    e.prompt();
-    const r = await e.userChoice.catch(() => ({}));
-    if (r.outcome === 'accepted') { gravar('instalado', true); atualizarFaixaInstalar(); }
-    return;
-  }
-  folha(`<h3>Instalar o app</h3>
-    <p>1. Toque nos <b>3 pontinhos ⋮</b> no canto de cima, à direita do Chrome.<br>
-       2. Toque em <b>Adicionar à tela inicial</b> (ou <b>Instalar app</b>).<br>
-       3. Confirme em <b>Instalar</b>.</p>
-    <p>Se no menu aparecer <b>Abrir app</b>, ele já está instalado: procure o ícone <b>Leitor</b> na tela inicial.</p>
-    <div class="opcoes"><button id="f-ok">Entendi</button></div>`, f => { $('#f-ok', f).onclick = fecharFolha; });
+  if (!e) return;
+  instalacao.evento = null;
+  e.prompt();
+  await e.userChoice.catch(() => ({}));
+  atualizarFaixaInstalar();
 };
-addEventListener('beforeinstallprompt', e => { e.preventDefault(); instalacao.evento = e; localStorage.removeItem('instalado'); atualizarFaixaInstalar(); });
-addEventListener('appinstalled', () => { instalacao.evento = null; gravar('instalado', true); atualizarFaixaInstalar(); aviso('App instalado. Abra pelo ícone na tela inicial.'); });
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); instalacao.evento = e; atualizarFaixaInstalar(); });
+addEventListener('appinstalled', () => { instalacao.evento = null; atualizarFaixaInstalar(); aviso('App instalado. Abra pelo ícone Leitor na tela inicial.'); });
 atualizarFaixaInstalar();
 
 // Atualização: a versão nova fica esperando. Só troca quando a pessoa toca em "Atualizar".

@@ -1,4 +1,5 @@
 {
+  "id": "./",
   "name": "Leitor de Livros",
   "short_name": "Leitor",
   "description": "Audiobooks gerados no computador, para ouvir no celular.",
