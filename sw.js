@@ -1,22 +1,37 @@
-// Service worker: guarda a página para abrir sem internet. Os áudios ficam no cache "leitor-audios-v1".
-const VERSAO = "leitor-app-v1";
-const ARQUIVOS = ["./", "index.html", "manifest.webmanifest", "icone-192.png", "icone-512.png"];
+// Service worker do Leitor de Livros.
+// - Guarda o app no celular para abrir sem internet.
+// - Versão nova NÃO entra sozinha: fica esperando até a pessoa tocar em "Atualizar" (mensagem "atualizar").
+// Ao publicar uma versão nova, mude VERSAO.
+const VERSAO = '1.0.0';
+const CACHE_APP = 'leitor-app-' + VERSAO;
+const ARQUIVOS = ['./', 'index.html', 'estilo.css', 'app.js', 'manifest.webmanifest', 'icone-192.png', 'icone-512.png'];
 
-self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(VERSAO).then((c) => c.addAll(ARQUIVOS)).then(() => self.skipWaiting()));
+self.addEventListener('install', evento => {
+  evento.waitUntil(caches.open(CACHE_APP).then(c => c.addAll(ARQUIVOS.map(a => new Request(a, { cache: 'reload' })))));
 });
 
-self.addEventListener("activate", (e) => {
-  e.waitUntil(caches.keys()
-    .then((nomes) => Promise.all(nomes.filter((n) => n.startsWith("leitor-app-") && n !== VERSAO).map((n) => caches.delete(n))))
-    .then(() => self.clients.claim()));
+self.addEventListener('activate', evento => {
+  evento.waitUntil((async () => {
+    for (const nome of await caches.keys()) {
+      if (nome.startsWith('leitor-app-') && nome !== CACHE_APP) await caches.delete(nome);
+      if (nome === 'leitor-audios-v1') await caches.delete(nome); // áudio da página de teste
+    }
+    await self.clients.claim();
+  })());
 });
 
-self.addEventListener("fetch", (e) => {
-  const url = new URL(e.request.url);
-  if (e.request.method !== "GET" || url.origin !== location.origin) return; // Google e Drive: sempre pela rede
-  // rede primeiro (pega atualizações); sem internet, usa a cópia guardada
-  e.respondWith(fetch(e.request)
-    .then((r) => { const copia = r.clone(); caches.open(VERSAO).then((c) => c.put(e.request, copia)); return r; })
-    .catch(() => caches.match(e.request, { ignoreSearch: true }).then((r) => r || caches.match("index.html"))));
+self.addEventListener('message', evento => {
+  if (evento.data === 'atualizar') self.skipWaiting();
+});
+
+self.addEventListener('fetch', evento => {
+  const req = evento.request;
+  if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return; // Google: direto pela rede
+  evento.respondWith((async () => {
+    const cache = await caches.open(CACHE_APP);
+    const guardado = await cache.match(req, { ignoreSearch: true });
+    if (guardado) return guardado;
+    try { return await fetch(req); }
+    catch { return (await cache.match('index.html')) || Response.error(); }
+  })());
 });

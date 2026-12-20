@@ -3,235 +3,61 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#14161f">
-<title>Leitor de Livros · teste</title>
+<meta name="theme-color" content="#0f1118">
+<title>Leitor de Livros</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icone-192.png">
 <link rel="apple-touch-icon" href="icone-192.png">
-<style>
-  :root {
-    --fundo: #0f1118; --cartao: #181b26; --cartao2: #1f2331; --borda: #2a2f42;
-    --texto: #eef0f7; --suave: #9aa1b8; --destaque: #8b7bff; --destaque2: #5fd1c1;
-    --ok: #4cd08a; --erro: #ff6b7d; --raio: 18px;
-  }
-  * { box-sizing: border-box; }
-  [hidden] { display: none !important; }
-  html, body { margin: 0; background: var(--fundo); color: var(--texto);
-    font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-  body { min-height: 100dvh; padding: max(20px, env(safe-area-inset-top)) 18px 40px;
-    background: radial-gradient(1200px 500px at 50% -200px, #2b2160 0%, transparent 70%), var(--fundo); }
-  main { max-width: 560px; margin: 0 auto; display: grid; gap: 16px; }
-  header { display: flex; align-items: center; gap: 14px; padding: 6px 2px 4px; }
-  header img { width: 48px; height: 48px; border-radius: 14px; box-shadow: 0 6px 20px #0006; }
-  h1 { font-size: 1.35rem; margin: 0; letter-spacing: -.01em; }
-  header p { margin: 2px 0 0; color: var(--suave); font-size: .9rem; }
-  .cartao { background: linear-gradient(180deg, var(--cartao2), var(--cartao)); border: 1px solid var(--borda);
-    border-radius: var(--raio); padding: 18px; box-shadow: 0 10px 30px #0004; }
-  .cartao h2 { margin: 0 0 12px; font-size: 1rem; color: var(--suave); font-weight: 600; letter-spacing: .02em; }
-  button { font: inherit; border: 0; border-radius: 14px; padding: 13px 18px; cursor: pointer;
-    background: linear-gradient(135deg, var(--destaque), #6a5cff); color: white; font-weight: 600;
-    box-shadow: 0 6px 18px #6a5cff40; transition: transform .1s, opacity .2s; }
-  button:active { transform: scale(.97); }
-  button:disabled { opacity: .45; box-shadow: none; }
-  button.secundario { background: var(--cartao2); border: 1px solid var(--borda); box-shadow: none; color: var(--texto); }
-  .linha { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
-  .checklist { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
-  .checklist li { display: flex; gap: 12px; align-items: flex-start; padding: 10px 12px; border-radius: 12px; background: #ffffff06; }
-  .bolinha { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center;
-    font-size: .8rem; font-weight: 700; background: var(--borda); color: var(--suave); }
-  .ok .bolinha { background: var(--ok); color: #06210f; }
-  .erro .bolinha { background: var(--erro); color: #2a0509; }
-  .checklist small { display: block; color: var(--suave); font-size: .82rem; }
-  .arquivo { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--borda); }
-  .arquivo:first-child { border-top: 0; }
-  .arquivo b { display: block; word-break: break-all; }
-  .arquivo span { color: var(--suave); font-size: .85rem; }
-  .player { display: grid; gap: 14px; }
-  .titulo-faixa { font-weight: 700; font-size: 1.05rem; }
-  input[type=range] { width: 100%; accent-color: var(--destaque); }
-  .tempos { display: flex; justify-content: space-between; color: var(--suave); font-size: .85rem; font-variant-numeric: tabular-nums; }
-  .controles { display: flex; justify-content: center; align-items: center; gap: 14px; }
-  .controles button { width: 56px; height: 56px; padding: 0; border-radius: 50%; font-size: .95rem; }
-  .controles .grande { width: 72px; height: 72px; font-size: 1.6rem; }
-  .aviso { color: var(--suave); font-size: .88rem; margin: 0; }
-  .status { min-height: 1.2em; color: var(--destaque2); font-size: .9rem; margin: 10px 0 0; }
-  .offline { display: none; background: #ffb84d22; border: 1px solid #ffb84d55; color: #ffd59a; padding: 8px 12px; border-radius: 12px; font-size: .88rem; }
-  body.sem-rede .offline { display: block; }
-</style>
+<link rel="stylesheet" href="estilo.css">
 </head>
 <body>
-<main>
-  <header>
-    <img src="icone-192.png" alt="">
-    <div>
-      <h1>Leitor de Livros</h1>
-      <p>Página de teste da Fase 2</p>
+  <div id="faixa-atualizacao" class="faixa-atualizacao" hidden>
+    <span>✨ Atualização disponível</span>
+    <button id="btn-atualizar" class="botao pequeno">Atualizar</button>
+  </div>
+  <div id="faixa-offline" class="faixa-offline" hidden>Sem internet · tocando o que já foi baixado</div>
+
+  <main id="tela"></main>
+
+  <!-- mini player (fica em todas as telas enquanto um livro está aberto) -->
+  <div id="mini" class="mini" hidden>
+    <div class="mini-progresso"><div id="mini-barra"></div></div>
+    <div class="mini-corpo">
+      <div id="mini-capa" class="mini-capa"></div>
+      <div class="mini-texto"><b id="mini-titulo"></b><span id="mini-sub"></span></div>
+      <button id="mini-tocar" class="redondo" aria-label="Tocar ou pausar">▶</button>
     </div>
-  </header>
+  </div>
 
-  <div class="offline">Sem internet: mostrando só o que já foi baixado.</div>
-
-  <section class="cartao">
-    <h2>O QUE ESTAMOS TESTANDO</h2>
-    <ul class="checklist">
-      <li id="c-login"><span class="bolinha">1</span><div>Entrar com a conta Google<small>Mesma conta usada no computador</small></div></li>
-      <li id="c-ver"><span class="bolinha">2</span><div>Ver o arquivo enviado pelo computador<small>Prova que o celular enxerga o que o computador sobe</small></div></li>
-      <li id="c-baixar"><span class="bolinha">3</span><div>Baixar para ouvir sem internet</div></li>
-      <li id="c-bloqueio"><span class="bolinha">4</span><div>Tocar com a tela bloqueada<small>Bloqueie o celular com o áudio tocando: deve continuar, com controles na tela de bloqueio</small></div></li>
-      <li id="c-aviao"><span class="bolinha">5</span><div>Tocar no modo avião<small>Ative o modo avião, feche e abra o app pela tela inicial</small></div></li>
-    </ul>
-  </section>
-
-  <section class="cartao">
-    <h2>CONTA GOOGLE</h2>
-    <div class="linha">
-      <button id="entrar">Entrar com Google</button>
-      <button id="atualizar" class="secundario" disabled>Procurar arquivos</button>
+  <!-- player em tela cheia -->
+  <section id="player" class="player" hidden aria-label="Player">
+    <div class="player-topo">
+      <button id="p-fechar" class="icone" aria-label="Fechar">⌄</button>
+      <span class="rotulo">Tocando agora</span>
+      <button id="p-timer" class="icone" aria-label="Timer para dormir">☾</button>
     </div>
-    <p class="status" id="status"></p>
-  </section>
-
-  <section class="cartao">
-    <h2>ARQUIVOS</h2>
-    <div id="lista"><p class="aviso">Entre com o Google para ver os arquivos do computador.</p></div>
-  </section>
-
-  <section class="cartao player" id="player" hidden>
-    <div class="titulo-faixa" id="faixa">—</div>
-    <input type="range" id="barra" min="0" max="100" step="0.1" value="0">
-    <div class="tempos"><span id="t-atual">0:00</span><span id="t-total">0:00</span></div>
+    <div id="p-capa" class="p-capa"></div>
+    <div class="p-info"><h2 id="p-titulo"></h2><span id="p-sub"></span></div>
+    <input type="range" id="p-barra" min="0" max="1000" value="0" step="1">
+    <div class="tempos"><span id="p-atual">0:00</span><span id="p-restante">0:00</span></div>
     <div class="controles">
-      <button class="secundario" id="voltar" aria-label="Voltar 15 segundos">−15</button>
-      <button class="grande" id="tocar" aria-label="Tocar">▶</button>
-      <button class="secundario" id="avancar" aria-label="Avançar 30 segundos">+30</button>
+      <button id="p-ant" class="icone grande-icone" aria-label="Bloco anterior">⏮</button>
+      <button id="p-volta" class="icone grande-icone" aria-label="Voltar 15 segundos">↺<small>15</small></button>
+      <button id="p-tocar" class="tocar" aria-label="Tocar ou pausar">▶</button>
+      <button id="p-avanca" class="icone grande-icone" aria-label="Avançar 30 segundos">↻<small>30</small></button>
+      <button id="p-prox" class="icone grande-icone" aria-label="Próximo bloco">⏭</button>
     </div>
-    <audio id="audio" preload="auto"></audio>
+    <div class="p-extras">
+      <button id="p-vel" class="pilula">1×</button>
+      <span id="p-aviso-timer" class="pilula suave" hidden></span>
+    </div>
   </section>
-</main>
 
-<script src="https://accounts.google.com/gsi/client" async defer></script>
-<script>
-  const CLIENT_ID = "568882408428-e88has420khrf215i05siqjm0brpaffr.apps.googleusercontent.com";
-  const ESCOPO = "https://www.googleapis.com/auth/drive.file";
-  const CACHE_AUDIO = "leitor-audios-v1";
-  const $ = (id) => document.getElementById(id);
-  let token = null, clienteToken = null;
+  <div id="aviso" class="aviso" hidden></div>
+  <div id="folha" class="folha" hidden></div>
+  <audio id="audio" preload="auto"></audio>
 
-  const marcar = (id, ok) => { const el = $(id); el.classList.remove("ok", "erro"); el.classList.add(ok ? "ok" : "erro");
-    el.querySelector(".bolinha").textContent = ok ? "✓" : "✕"; };
-  const status = (t) => { $("status").textContent = t; };
-  const mb = (n) => (n / 1e6).toFixed(1) + " MB";
-  const baixados = () => JSON.parse(localStorage.getItem("baixados") || "{}");
-
-  // ---------- rede / offline
-  const atualizarRede = () => document.body.classList.toggle("sem-rede", !navigator.onLine);
-  addEventListener("online", atualizarRede); addEventListener("offline", atualizarRede); atualizarRede();
-  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
-  if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
-
-  // ---------- login (Google Identity Services: o token fica só na memória)
-  $("entrar").onclick = () => {
-    if (!window.google) { status("Ainda carregando o login do Google…"); return; }
-    clienteToken = clienteToken || google.accounts.oauth2.initTokenClient({
-      client_id: CLIENT_ID, scope: ESCOPO,
-      callback: (r) => {
-        if (r.error) { marcar("c-login", false); status("Login falhou: " + r.error); return; }
-        token = r.access_token; marcar("c-login", true); status("Conectado ao Google Drive.");
-        $("atualizar").disabled = false; procurar();
-      },
-    });
-    clienteToken.requestAccessToken();
-  };
-  $("atualizar").onclick = () => procurar();
-
-  async function drive(url) {
-    const r = await fetch(url, { headers: { Authorization: "Bearer " + token } });
-    if (!r.ok) throw new Error("Drive respondeu " + r.status);
-    return r;
-  }
-
-  async function procurar() {
-    status("Procurando arquivos do computador…");
-    try {
-      const q = encodeURIComponent("name contains 'teste-leitor' and mimeType != 'application/vnd.google-apps.folder' and trashed = false");
-      const dados = await (await drive(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,size)`)).json();
-      marcar("c-ver", dados.files.length > 0);
-      status(dados.files.length ? `${dados.files.length} arquivo(s) encontrado(s).` : "Nenhum arquivo visível: o celular não enxerga o que o computador enviou.");
-      desenhar(dados.files);
-    } catch (e) { marcar("c-ver", false); status("Erro: " + e.message); }
-  }
-
-  // ---------- lista, download e cache
-  function desenhar(arquivos) {
-    const salvos = baixados();
-    const todos = arquivos || Object.values(salvos);
-    if (!todos.length) { $("lista").innerHTML = '<p class="aviso">Nenhum arquivo.</p>'; return; }
-    $("lista").innerHTML = "";
-    for (const a of todos) {
-      const linha = document.createElement("div"); linha.className = "arquivo";
-      const ok = !!salvos[a.id];
-      linha.innerHTML = `<div><b>${a.name}</b><span>${a.size ? mb(+a.size) : ""}${ok ? " · baixado" : ""}</span></div>`;
-      const botao = document.createElement("button");
-      botao.textContent = ok ? "Ouvir" : "Baixar";
-      botao.className = ok ? "" : "secundario";
-      botao.onclick = () => ok ? tocarArquivo(a) : baixar(a, botao);
-      linha.appendChild(botao); $("lista").appendChild(linha);
-    }
-  }
-
-  async function baixar(a, botao) {
-    botao.disabled = true; botao.textContent = "Baixando…";
-    try {
-      const r = await drive(`https://www.googleapis.com/drive/v3/files/${a.id}?alt=media`);
-      const cache = await caches.open(CACHE_AUDIO);
-      await cache.put(`audio/${a.id}`, new Response(await r.blob(), { headers: { "Content-Type": "audio/mpeg" } }));
-      const salvos = baixados(); salvos[a.id] = { id: a.id, name: a.name, size: a.size };
-      localStorage.setItem("baixados", JSON.stringify(salvos));
-      marcar("c-baixar", true); status("Baixado. Agora dá para ouvir sem internet.");
-      desenhar(null);
-    } catch (e) { marcar("c-baixar", false); status("Erro ao baixar: " + e.message); botao.disabled = false; botao.textContent = "Baixar"; }
-  }
-
-  // ---------- player (Media Session: controles na tela de bloqueio)
-  const audio = $("audio");
-  const fmt = (s) => isFinite(s) ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}` : "0:00";
-  async function tocarArquivo(a) {
-    const resp = await (await caches.open(CACHE_AUDIO)).match(`audio/${a.id}`);
-    if (!resp) { status("Arquivo não está mais salvo; baixe de novo."); return; }
-    if (audio.src) URL.revokeObjectURL(audio.src);
-    audio.src = URL.createObjectURL(await resp.blob());
-    $("player").hidden = false; $("faixa").textContent = a.name;
-    if ("mediaSession" in navigator) {
-      navigator.mediaSession.metadata = new MediaMetadata({ title: a.name, artist: "Leitor de Livros",
-        artwork: [{ src: "icone-512.png", sizes: "512x512", type: "image/png" }] });
-      const ms = navigator.mediaSession;
-      ms.setActionHandler("play", () => audio.play());
-      ms.setActionHandler("pause", () => audio.pause());
-      ms.setActionHandler("seekbackward", () => { audio.currentTime -= 15; });
-      ms.setActionHandler("seekforward", () => { audio.currentTime += 30; });
-    }
-    audio.play();
-    if (!navigator.onLine) marcar("c-aviao", true);
-  }
-  $("tocar").onclick = () => audio.paused ? audio.play() : audio.pause();
-  $("voltar").onclick = () => { audio.currentTime = Math.max(0, audio.currentTime - 15); };
-  $("avancar").onclick = () => { audio.currentTime = Math.min(audio.duration || 0, audio.currentTime + 30); };
-  audio.onplay = () => { $("tocar").textContent = "❚❚"; };
-  audio.onpause = () => { $("tocar").textContent = "▶"; };
-  audio.ontimeupdate = () => {
-    $("t-atual").textContent = fmt(audio.currentTime); $("t-total").textContent = fmt(audio.duration);
-    if (audio.duration) $("barra").value = 100 * audio.currentTime / audio.duration;
-  };
-  $("barra").oninput = (e) => { if (audio.duration) audio.currentTime = audio.duration * e.target.value / 100; };
-
-  // tela bloqueada: se o áudio seguiu tocando enquanto a página estava escondida, marca o item 4
-  let segundoAoEsconder = null;
-  document.addEventListener("visibilitychange", () => {
-    if (document.hidden) { segundoAoEsconder = audio.paused ? null : audio.currentTime; }
-    else if (segundoAoEsconder !== null) { marcar("c-bloqueio", audio.currentTime - segundoAoEsconder > 5); segundoAoEsconder = null; }
-  });
-
-  desenhar(null); // mostra o que já foi baixado (funciona offline)
-</script>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <script src="app.js"></script>
 </body>
 </html>
