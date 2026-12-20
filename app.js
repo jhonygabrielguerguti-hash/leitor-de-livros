@@ -447,6 +447,315 @@ $('#p-timer').onclick = () => {
   });
 };
 
+// ------------------------------------------------------------------ foto → leitura (Fase 3)
+// Caminho principal: a foto vai para o Drive; o computador lê, gera o áudio com a voz dele e devolve.
+// Reserva: computador desligado, sem resposta ou sem internet → o próprio celular lê (OCR + voz do Android).
+
+const PASTA = 'application/vnd.google-apps.folder';
+const COMPUTADOR_LIGADO_S = 180;   // o computador avisa no Drive a cada 60 s que está ligado
+const ESPERA_PEGAR_S = 40;         // se ele não começar a ler em 40 s, o celular assume
+const ESPERA_TOTAL_S = 180;        // tempo máximo esperando o áudio do computador
+const MAX_FOTOS = 30;
+const chaveFotoAudio = id => `/foto/${id}/audio`;
+const chaveFotoImagem = id => `/foto/${id}/imagem`;
+const fotosLidas = () => ler('fotos', []);
+const salvarFotos = lista => gravar('fotos', lista.slice(0, MAX_FOTOS));
+const esperar = ms => new Promise(r => setTimeout(r, ms));
+
+function atualizarItemFoto(id, mudancas) {
+  const lista = fotosLidas(), i = lista.findIndex(f => f.id === id);
+  if (i < 0) return null;
+  lista[i] = { ...lista[i], ...mudancas }; salvarFotos(lista);
+  desenharFotos();
+  return lista[i];
+}
+
+// prepara a foto: de pé (como foi tirada), no máximo 2400 px, JPEG; e uma miniatura para a lista
+async function prepararFoto(arquivo) {
+  const bmp = await createImageBitmap(arquivo, { imageOrientation: 'from-image' });
+  const escala = Math.min(1, 2400 / Math.max(bmp.width, bmp.height));
+  const tela = document.createElement('canvas');
+  tela.width = Math.round(bmp.width * escala); tela.height = Math.round(bmp.height * escala);
+  tela.getContext('2d').drawImage(bmp, 0, 0, tela.width, tela.height);
+  const jpeg = await new Promise(r => tela.toBlob(r, 'image/jpeg', 0.85));
+  const mini = document.createElement('canvas'), em = 140 / Math.max(tela.width, tela.height);
+  mini.width = Math.round(tela.width * em); mini.height = Math.round(tela.height * em);
+  mini.getContext('2d').drawImage(tela, 0, 0, mini.width, mini.height);
+  return { jpeg, miniatura: mini.toDataURL('image/jpeg', 0.7) };
+}
+
+async function guardar(chave, blob, tipo) {
+  await (await caches.open(CACHE_AUDIO)).put(chave, new Response(blob, { headers: { 'Content-Type': tipo } }));
+}
+async function pegar(chave) {
+  const r = await (await caches.open(CACHE_AUDIO)).match(chave);
+  return r ? r.blob() : null;
+}
+
+// pastas "Leitor de Livros" e "Fotos" no Drive (acha pelas marcas; cria se não existirem)
+async function acharOuCriarPasta(nome, props, pai) {
+  const filtros = [`mimeType = '${PASTA}'`, 'trashed = false',
+    ...Object.entries(props).map(([k, v]) => `appProperties has { key='${k}' and value='${v}' }`)];
+  if (pai) filtros.push(`'${pai}' in parents`);
+  const q = encodeURIComponent(filtros.join(' and '));
+  const achadas = (await (await drive(`${API}?q=${q}&fields=files(id,appProperties)&spaces=drive`)).json()).files;
+  if (achadas.length) return achadas[0];
+  const meta = { name: nome, mimeType: PASTA, appProperties: props, ...(pai ? { parents: [pai] } : {}) };
+  return (await drive(`${API}?fields=id,appProperties`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(meta) })).json();
+}
+
+async function computadorLigado(raizId) {
+  const r = await (await drive(`${API}/${raizId}?fields=appProperties`)).json();
+  const visto = +(r.appProperties?.computador || 0);
+  return Date.now() / 1000 - visto < COMPUTADOR_LIGADO_S;
+}
+
+async function marcarFoto(id, props) {
+  await drive(`${API}/${id}?fields=id`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ appProperties: props }) });
+}
+
+// ponto de entrada: a pessoa escolheu ou tirou a foto
+async function lerFoto(arquivo) {
+  let preparada;
+  try { preparada = await prepararFoto(arquivo); } catch { return aviso('Não consegui abrir essa imagem.', true); }
+  const id = String(Date.now());
+  await guardar(chaveFotoImagem(id), preparada.jpeg, 'image/jpeg');
+  salvarFotos([{ id, quando: new Date().toISOString(), miniatura: preparada.miniatura, estado: 'enviando',
+    mensagem: 'Enviando a foto…' }, ...fotosLidas()]);
+  limparFotosVelhas();
+  desenharFotos();
+  await processarFoto(id);
+}
+
+async function processarFoto(id) {
+  const jpeg = await pegar(chaveFotoImagem(id));
+  if (!jpeg) return atualizarItemFoto(id, { estado: 'erro', mensagem: 'A foto não está mais no celular.' });
+  if (!navigator.onLine) return lerNoCelular(id, 'Sem internet: lendo no próprio celular.');
+  let fotoDrive;
+  try {
+    atualizarItemFoto(id, { estado: 'enviando', mensagem: 'Enviando a foto…' });
+    const raiz = await acharOuCriarPasta('Leitor de Livros', { leitor: 'raiz' });
+    if (!await computadorLigado(raiz.id)) return lerNoCelular(id, 'O computador está desligado: lendo no próprio celular.');
+    const pasta = await acharOuCriarPasta('Fotos', { leitor: 'fotos' }, raiz.id);
+    const meta = { name: `foto-${new Date().toISOString().replace(/[:.]/g, '-')}.jpg`, parents: [pasta.id],
+      appProperties: { leitor: 'foto', estado: 'pendente' } };
+    const corpo = new FormData();
+    corpo.append('metadata', new Blob([JSON.stringify(meta)], { type: 'application/json' }));
+    corpo.append('file', jpeg);
+    fotoDrive = (await (await drive(`${UPLOAD}?uploadType=multipart&fields=id`, { method: 'POST', body: corpo })).json()).id;
+  } catch (e) {
+    return lerNoCelular(id, 'Não consegui enviar ao computador: lendo no próprio celular.');
+  }
+
+  atualizarItemFoto(id, { estado: 'computador', mensagem: 'O computador está lendo a página…', fotoDrive });
+  const inicio = Date.now();
+  while (true) {
+    await esperar(3000);
+    const passou = (Date.now() - inicio) / 1000;
+    let props = {};
+    try { props = (await (await drive(`${API}/${fotoDrive}?fields=appProperties`)).json()).appProperties || {}; }
+    catch { if (!navigator.onLine) break; continue; }
+    if (props.estado === 'pronto') {
+      try {
+        const mp3 = await (await drive(`${API}/${props.audio}?alt=media`)).blob();
+        const texto = await (await drive(`${API}/${props.texto}?alt=media`)).text();
+        await guardar(chaveFotoAudio(id), mp3, 'audio/mpeg');
+        atualizarItemFoto(id, { estado: 'pronto', origem: 'computador', texto: texto.slice(0, 20000),
+          duracao: +props.duracao || 0, mensagem: '' });
+        return tocarFoto(id);
+      } catch { break; }
+    }
+    if (props.estado === 'erro') {
+      if (/texto/i.test(props.erro || '')) {
+        return atualizarItemFoto(id, { estado: 'erro', mensagem: 'Não encontrei texto nessa foto. Tente com a página mais perto e bem iluminada.' });
+      }
+      break;
+    }
+    if ((props.estado === 'pendente' && passou > ESPERA_PEGAR_S) || passou > ESPERA_TOTAL_S) {
+      marcarFoto(fotoDrive, { estado: 'celular' }).catch(() => {}); // o computador não precisa mais ler
+      break;
+    }
+    atualizarItemFoto(id, { mensagem: props.estado === 'lendo' ? 'O computador está gerando o áudio…' : 'Esperando o computador…' });
+  }
+  return lerNoCelular(id, 'O computador não respondeu: lendo no próprio celular.');
+}
+
+// ---- reserva: OCR no celular (Tesseract.js, arquivos servidos pelo próprio app) + voz do Android
+
+let tesseractCarregando = null;
+function carregarTesseract() {
+  if (window.Tesseract) return Promise.resolve();
+  if (!tesseractCarregando) tesseractCarregando = new Promise((ok, falha) => {
+    const s = document.createElement('script'); s.src = 'vendor/tesseract/tesseract.min.js';
+    s.onload = ok; s.onerror = () => { tesseractCarregando = null; falha(new Error('Não consegui carregar a leitura do celular.')); };
+    document.head.appendChild(s);
+  });
+  return tesseractCarregando;
+}
+
+async function criarLeitorOCR(aoProgresso) {
+  await carregarTesseract();
+  return Tesseract.createWorker('por', 1, {
+    workerPath: 'vendor/tesseract/worker.min.js', corePath: 'vendor/tesseract/', langPath: 'vendor/tesseract',
+    workerBlobURL: false, gzip: true,
+    logger: m => { if (aoProgresso && m.status === 'recognizing text') aoProgresso(m.progress); },
+  });
+}
+
+// deixa a leitura da reserva pronta para quando faltar internet (baixa ~5 MB uma vez só)
+async function prepararReserva() {
+  if (ler('reserva-pronta', false) || !navigator.onLine) return;
+  try { const w = await criarLeitorOCR(); await w.terminate(); gravar('reserva-pronta', true); } catch { /* tenta outra hora */ }
+}
+
+// mesma ideia do computador: cada ponto é comparado com a média da vizinhança (luz desigual, mesa escura)
+function binarizarAdaptativo(tela) {
+  const ctx = tela.getContext('2d'), { width: w, height: h } = tela;
+  const img = ctx.getImageData(0, 0, w, h), d = img.data;
+  const cinza = new Float32Array(w * h);
+  for (let i = 0; i < w * h; i++) cinza[i] = 0.299 * d[4 * i] + 0.587 * d[4 * i + 1] + 0.114 * d[4 * i + 2];
+  const soma = new Float64Array((w + 1) * (h + 1));
+  for (let y = 0; y < h; y++) {
+    let linha = 0;
+    for (let x = 0; x < w; x++) { linha += cinza[y * w + x]; soma[(y + 1) * (w + 1) + x + 1] = soma[y * (w + 1) + x + 1] + linha; }
+  }
+  const r = Math.max(12, Math.floor(Math.min(w, h) / 40));
+  for (let y = 0; y < h; y++) {
+    const y0 = Math.max(0, y - r), y1 = Math.min(h, y + r + 1);
+    for (let x = 0; x < w; x++) {
+      const x0 = Math.max(0, x - r), x1 = Math.min(w, x + r + 1);
+      const area = (y1 - y0) * (x1 - x0);
+      const media = (soma[y1 * (w + 1) + x1] - soma[y0 * (w + 1) + x1] - soma[y1 * (w + 1) + x0] + soma[y0 * (w + 1) + x0]) / area;
+      const v = cinza[y * w + x] < media - 12 ? 0 : 255, i = 4 * (y * w + x);
+      d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return tela;
+}
+
+// limpeza simples: junta palavras quebradas com hífen e linhas do mesmo parágrafo; tira lixo do OCR
+function limparTexto(bruto) {
+  return bruto.replace(/[|¦]/g, '').replace(/(\w)[-‐]\n(\w)/g, '$1$2')
+    .split(/\n\s*\n/).map(p => p.split('\n').map(l => l.trim()).filter(l => (l.match(/[\p{L}\p{N}]/gu) || []).length > 2).join(' ')
+      .replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n\n');
+}
+
+async function lerNoCelular(id, motivo) {
+  atualizarItemFoto(id, { estado: 'celular', mensagem: motivo + ' Pode levar alguns segundos.' });
+  let leitor;
+  try {
+    const jpeg = await pegar(chaveFotoImagem(id));
+    const bmp = await createImageBitmap(jpeg);
+    const escala = Math.min(1, 2000 / Math.max(bmp.width, bmp.height));
+    const tela = document.createElement('canvas');
+    tela.width = Math.round(bmp.width * escala); tela.height = Math.round(bmp.height * escala);
+    tela.getContext('2d').drawImage(bmp, 0, 0, tela.width, tela.height);
+    binarizarAdaptativo(tela);
+    leitor = await criarLeitorOCR(p => atualizarItemFoto(id, { mensagem: `Lendo no celular… ${Math.round(p * 100)}%` }));
+    const { data } = await leitor.recognize(tela);
+    gravar('reserva-pronta', true);
+    const texto = limparTexto(data.text || '');
+    if ((texto.match(/[\p{L}\p{N}]/gu) || []).length < 3) {
+      return atualizarItemFoto(id, { estado: 'erro', mensagem: 'Não encontrei texto nessa foto. Tente com a página mais perto e bem iluminada.' });
+    }
+    atualizarItemFoto(id, { estado: 'pronto', origem: 'celular', texto: texto.slice(0, 20000), mensagem: '' });
+    tocarFoto(id);
+  } catch (e) {
+    atualizarItemFoto(id, { estado: 'erro', mensagem: navigator.onLine ? 'Não consegui ler a foto no celular.' :
+      'Sem internet e a leitura do celular ainda não foi preparada. Abra esta tela uma vez com internet.' });
+  } finally { if (leitor) leitor.terminate().catch(() => {}); }
+}
+
+// ---- tocar a página lida (áudio do computador ou voz do celular)
+
+const somFoto = new Audio();
+const falaFoto = { id: null, frases: [], i: 0, falando: false };
+const fotoTocando = () => (!somFoto.paused && somFoto.dataset.id) || (falaFoto.falando && falaFoto.id) || null;
+
+function vozPortugues() {
+  const vozes = speechSynthesis.getVoices().filter(v => /^pt(-|_)BR/i.test(v.lang));
+  return vozes.find(v => /google/i.test(v.name)) || vozes[0] || null;
+}
+
+function falarDaFrase() {
+  const u = new SpeechSynthesisUtterance(falaFoto.frases[falaFoto.i]);
+  u.lang = 'pt-BR'; u.rate = velocidade();
+  const v = vozPortugues(); if (v) u.voice = v;
+  u.onend = () => {
+    if (!falaFoto.falando) return;
+    falaFoto.i++;
+    if (falaFoto.i < falaFoto.frases.length) falarDaFrase(); else { falaFoto.falando = false; falaFoto.i = 0; desenharFotos(); }
+  };
+  u.onerror = () => { falaFoto.falando = false; desenharFotos(); };
+  speechSynthesis.speak(u);
+}
+
+function pararFoto() {
+  somFoto.pause();
+  falaFoto.falando = false; speechSynthesis.cancel();
+}
+
+async function tocarFoto(id) {
+  const item = fotosLidas().find(f => f.id === id);
+  if (!item || item.estado !== 'pronto') return;
+  if (fotoTocando() === id) { pararFoto(); return desenharFotos(); } // tocar de novo = pausar
+  pararFoto(); audio.pause();
+  if (item.origem === 'computador') {
+    const mp3 = await pegar(chaveFotoAudio(id));
+    if (!mp3) return aviso('O áudio desta página não está mais no celular.', true);
+    if (somFoto.dataset.id !== id) {
+      if (somFoto.src) URL.revokeObjectURL(somFoto.src);
+      somFoto.src = URL.createObjectURL(mp3); somFoto.dataset.id = id;
+    }
+    somFoto.playbackRate = velocidade();
+    if ('mediaSession' in navigator) {
+      navigator.mediaSession.metadata = new MediaMetadata({ title: 'Página lida', artist: 'Leitor de Livros',
+        artwork: [{ src: 'icone-512.png', sizes: '512x512', type: 'image/png' }] });
+      navigator.mediaSession.setActionHandler('play', () => somFoto.play());
+      navigator.mediaSession.setActionHandler('pause', () => somFoto.pause());
+    }
+    await somFoto.play().catch(() => {});
+  } else {
+    if (falaFoto.id !== id) { falaFoto.id = id; falaFoto.i = 0; falaFoto.frases = (item.texto || '').split(/(?<=[.!?…:;])\s+|\n\n/).filter(f => f.trim()); }
+    falaFoto.falando = true; falarDaFrase();
+  }
+  desenharFotos();
+}
+somFoto.addEventListener('timeupdate', () => {
+  const b = document.querySelector(`[data-foto-barra="${somFoto.dataset.id}"]`);
+  if (b && somFoto.duration) b.style.width = (100 * somFoto.currentTime / somFoto.duration) + '%';
+});
+['play', 'pause', 'ended'].forEach(ev => somFoto.addEventListener(ev, () => desenharFotos()));
+audio.addEventListener('play', () => { if (fotoTocando()) { pararFoto(); desenharFotos(); } if (player.cat()) player.mediaSession(); });
+
+async function apagarFoto(id) {
+  if (fotoTocando() === id) pararFoto();
+  const cache = await caches.open(CACHE_AUDIO);
+  await cache.delete(chaveFotoAudio(id)); await cache.delete(chaveFotoImagem(id));
+  salvarFotos(fotosLidas().filter(f => f.id !== id)); desenharFotos();
+}
+
+async function limparFotosVelhas() {
+  const manter = new Set(fotosLidas().map(f => f.id));
+  const cache = await caches.open(CACHE_AUDIO);
+  for (const req of await cache.keys()) {
+    const m = new URL(req.url).pathname.match(/^\/foto\/(\d+)\//);
+    if (m && !manter.has(m[1])) await cache.delete(req);
+  }
+}
+
+// retoma o que ficou no meio (app fechado durante a leitura)
+function retomarFotos() {
+  for (const f of fotosLidas()) {
+    if (['enviando', 'computador', 'celular'].includes(f.estado)) {
+      atualizarItemFoto(f.id, { estado: 'erro', mensagem: 'A leitura foi interrompida. Toque em "Tentar de novo".' });
+    }
+  }
+}
+
 // ------------------------------------------------------------------ telas
 
 function desenhar(soAtualizar = false) {
@@ -454,7 +763,79 @@ function desenhar(soAtualizar = false) {
   const partes = location.hash.replace(/^#\/?/, '').split('/');
   if (!conta()) return telaBoasVindas();
   if (partes[0] === 'livro' && catalogos()[decodeURIComponent(partes[1])]) return telaLivro(decodeURIComponent(partes[1]));
+  if (partes[0] === 'foto') return telaFoto();
   telaBiblioteca();
+}
+
+function telaFoto() {
+  if (document.querySelector('#lista-fotos')) return desenharFotos(); // já está na tela: só atualiza a lista
+  $('#tela').innerHTML = `
+    <button class="voltar" id="voltar">← Biblioteca</button>
+    <h1>Ler uma página</h1>
+    <p class="suave" style="margin-top:8px">Fotografe a página. O computador lê com a mesma voz dos livros.
+      Se ele estiver desligado ou sem internet, o celular lê sozinho, com a voz do Android.</p>
+    <div class="acoes foto-acoes">
+      <label class="botao largo foto-botao">📷 Tirar foto<input type="file" id="f-camera" accept="image/*" capture="environment" hidden></label>
+      <label class="botao secundario largo foto-botao">🖼️ Galeria<input type="file" id="f-galeria" accept="image/*" hidden></label>
+    </div>
+    <p class="pequeno suave dica">Dica: página inteira na foto, de frente, com boa luz.</p>
+    <h2>Páginas lidas</h2>
+    <div id="lista-fotos" class="fotos"></div>`;
+  $('#voltar').onclick = () => { location.hash = '#/'; };
+  for (const campo of ['#f-camera', '#f-galeria']) {
+    $(campo).onchange = e => { const a = e.target.files[0]; e.target.value = ''; if (a) lerFoto(a); };
+  }
+  desenharFotos();
+  prepararReserva();
+}
+
+function desenharFotos() {
+  const lista = $('#lista-fotos');
+  if (!lista) { if (!location.hash.startsWith('#/foto')) atualizarCartaoFoto(); return; }
+  const fotos = fotosLidas(), tocando = fotoTocando();
+  lista.innerHTML = fotos.length ? fotos.map(f => {
+    const ativo = tocando === f.id;
+    const quando = new Date(f.quando).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    const trabalhando = ['enviando', 'computador', 'celular'].includes(f.estado);
+    const origem = f.origem === 'computador' ? '<span class="selo">🖥️ voz do computador</span>' :
+      f.origem === 'celular' ? '<span class="selo parcial">📱 voz do celular</span>' : '';
+    return `<div class="foto ${ativo ? 'ativa' : ''}">
+      <img class="miniatura" src="${f.miniatura}" alt="">
+      <div class="texto">
+        <div class="meta">${quando}${f.duracao ? ' · ' + tempo(f.duracao) : ''}</div>
+        ${f.estado === 'pronto' ? `<div class="trecho">${esc((f.texto || '').slice(0, 140))}…</div>${origem}
+          ${f.origem === 'computador' ? `<div class="barra"><div data-foto-barra="${f.id}" style="width:${somFoto.dataset.id === f.id && somFoto.duration ? 100 * somFoto.currentTime / somFoto.duration : 0}%"></div></div>` : ''}` :
+          `<div class="estado-foto ${f.estado === 'erro' ? 'erro' : ''}">${trabalhando ? '<span class="girando"></span>' : '⚠️ '}${esc(f.mensagem || '')}</div>`}
+        <div class="botoes-foto">
+          ${f.estado === 'pronto' ? `<button class="pilula" data-ver="${f.id}">Ver texto</button>` : ''}
+          ${f.estado === 'erro' ? `<button class="pilula" data-de-novo="${f.id}">Tentar de novo</button>` : ''}
+          ${trabalhando ? '' : `<button class="pilula suave" data-apagar="${f.id}">Apagar</button>`}
+        </div>
+      </div>
+      ${f.estado === 'pronto' ? `<button class="redondo" data-tocar="${f.id}" aria-label="Tocar ou pausar">${ativo ? '❚❚' : '▶'}</button>` : ''}
+    </div>`; }).join('') :
+    `<div class="vazio cartao"><div class="grande">📄</div><p><b>Nenhuma página lida ainda</b></p>
+      <p class="pequeno" style="margin-top:6px">Toque em <b>Tirar foto</b> e aponte para a página.</p></div>`;
+  lista.querySelectorAll('[data-tocar]').forEach(b => b.onclick = () => tocarFoto(b.dataset.tocar));
+  lista.querySelectorAll('[data-apagar]').forEach(b => b.onclick = () => apagarFoto(b.dataset.apagar));
+  lista.querySelectorAll('[data-de-novo]').forEach(b => b.onclick = () => processarFoto(b.dataset.deNovo));
+  lista.querySelectorAll('[data-ver]').forEach(b => b.onclick = () => {
+    const f = fotosLidas().find(x => x.id === b.dataset.ver);
+    folha(`<h3>Texto da página</h3><div class="texto-foto">${esc(f.texto).replace(/\n\n/g, '<br><br>')}</div>
+      <div class="opcoes"><button id="f-ok">Fechar</button></div>`, fl => { $('#f-ok', fl).onclick = fecharFolha; });
+  });
+}
+
+function cartaoFoto() {
+  const trabalhando = fotosLidas().find(f => ['enviando', 'computador', 'celular'].includes(f.estado));
+  return `<button class="cartao cartao-foto" id="ir-foto"><span class="icone-foto">📷</span>
+    <span class="texto"><b>Ler uma página</b><span id="cartao-foto-sub">${trabalhando ? esc(trabalhando.mensagem) : 'Tire uma foto e ouça na hora'}</span></span>
+    <span class="seta">›</span></button>`;
+}
+function atualizarCartaoFoto() {
+  const sub = $('#cartao-foto-sub'); if (!sub) return;
+  const t = fotosLidas().find(f => ['enviando', 'computador', 'celular'].includes(f.estado));
+  sub.textContent = t ? t.mensagem : 'Tire uma foto e ouça na hora';
 }
 
 function telaBoasVindas() {
@@ -481,12 +862,14 @@ function telaBiblioteca() {
       <button class="avatar" id="conta" aria-label="Conta">${esc((c.nome || c.email)[0].toUpperCase())}</button>
     </div>
     ${ultimo ? cartaoContinuar(ultimo) : ''}
+    ${cartaoFoto()}
     <h2>Livros</h2>
     <div class="livros">${cats.length ? cats.map(cartaoLivro).join('') :
       `<div class="vazio cartao"><div class="grande">📚</div><p><b>Nenhum livro ainda</b></p>
         <p class="pequeno" style="margin-top:6px">No computador, abra o seu perfil, clique em <b>Conectar ao Google</b> e adicione um livro. Ele aparece aqui sozinho.</p></div>`}</div>`;
   atualizarSync();
   $('#sync').onclick = () => sincronizar(true);
+  $('#ir-foto').onclick = () => { location.hash = '#/foto'; };
   $('#conta').onclick = () => folha(`<h3>${esc(c.nome || '')}</h3><p>${esc(c.email)}</p><div class="opcoes">
     <button id="f-sync">⟳ Sincronizar agora</button><button id="f-sair" style="color:var(--erro)">Sair da conta</button></div>`, f => {
     $('#f-sync', f).onclick = () => { fecharFolha(); sincronizar(true); };
@@ -627,5 +1010,6 @@ if ('serviceWorker' in navigator) {
 setInterval(() => { if (temToken() && !document.hidden) sincronizar(); }, 2 * 60 * 1000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && temToken()) sincronizar(); });
 
+retomarFotos();
 atualizarRede();
 desenhar();
