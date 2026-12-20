@@ -478,18 +478,12 @@ function telaBiblioteca() {
         <button class="sync" id="sync" style="background:none;border:0;padding:0"></button></div>
       <button class="avatar" id="conta" aria-label="Conta">${esc((c.nome || c.email)[0].toUpperCase())}</button>
     </div>
-    ${instalacao.evento ? `<button class="cartao instalar" id="instalar"><span class="icone-app">📲</span>
-      <span class="texto"><b>Instalar o app</b><span>Abra pelo ícone na tela inicial, em tela cheia</span></span><span class="seta">›</span></button>` : ''}
     ${ultimo ? cartaoContinuar(ultimo) : ''}
     <h2>Livros</h2>
     <div class="livros">${cats.length ? cats.map(cartaoLivro).join('') :
       `<div class="vazio cartao"><div class="grande">📚</div><p><b>Nenhum livro ainda</b></p>
         <p class="pequeno" style="margin-top:6px">No computador, abra o seu perfil, clique em <b>Conectar ao Google</b> e adicione um livro. Ele aparece aqui sozinho.</p></div>`}</div>`;
   atualizarSync();
-  const inst = $('#instalar'); if (inst) inst.onclick = async () => {
-    const e = instalacao.evento; instalacao.evento = null;
-    e.prompt(); await e.userChoice.catch(() => {}); desenhar();
-  };
   $('#sync').onclick = () => sincronizar(true);
   $('#conta').onclick = () => folha(`<h3>${esc(c.nome || '')}</h3><p>${esc(c.email)}</p><div class="opcoes">
     <button id="f-sync">⟳ Sincronizar agora</button><button id="f-sair" style="color:var(--erro)">Sair da conta</button></div>`, f => {
@@ -582,10 +576,31 @@ addEventListener('online', atualizarRede); addEventListener('offline', atualizar
 addEventListener('hashchange', () => { window.scrollTo(0, 0); desenhar(); });
 if (navigator.storage?.persist) navigator.storage.persist();
 
-// Instalar na tela inicial: o Chrome avisa quando o app pode ser instalado; mostramos um botão próprio.
+// Instalar na tela inicial: faixa fixa no topo enquanto o app estiver aberto no navegador (não instalado).
 const instalacao = { evento: null };
-addEventListener('beforeinstallprompt', e => { e.preventDefault(); instalacao.evento = e; desenhar(true); });
-addEventListener('appinstalled', () => { instalacao.evento = null; desenhar(true); aviso('App instalado. Abra pelo ícone na tela inicial.'); });
+const abertoComoApp = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+function atualizarFaixaInstalar() {
+  $('#faixa-instalar').hidden = abertoComoApp() || ler('instalado', false);
+}
+$('#btn-instalar').onclick = async () => {
+  const e = instalacao.evento;
+  if (e) {  // o Chrome abre a janela "Instalar app"
+    instalacao.evento = null;
+    e.prompt();
+    const r = await e.userChoice.catch(() => ({}));
+    if (r.outcome === 'accepted') { gravar('instalado', true); atualizarFaixaInstalar(); }
+    return;
+  }
+  folha(`<h3>Instalar o app</h3>
+    <p>1. Toque nos <b>3 pontinhos ⋮</b> no canto de cima, à direita do Chrome.<br>
+       2. Toque em <b>Adicionar à tela inicial</b> (ou <b>Instalar app</b>).<br>
+       3. Confirme em <b>Instalar</b>.</p>
+    <p>Se no menu aparecer <b>Abrir app</b>, ele já está instalado: procure o ícone <b>Leitor</b> na tela inicial.</p>
+    <div class="opcoes"><button id="f-ok">Entendi</button></div>`, f => { $('#f-ok', f).onclick = fecharFolha; });
+};
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); instalacao.evento = e; localStorage.removeItem('instalado'); atualizarFaixaInstalar(); });
+addEventListener('appinstalled', () => { instalacao.evento = null; gravar('instalado', true); atualizarFaixaInstalar(); aviso('App instalado. Abra pelo ícone na tela inicial.'); });
+atualizarFaixaInstalar();
 
 // Atualização: a versão nova fica esperando. Só troca quando a pessoa toca em "Atualizar".
 let atualizando = false;

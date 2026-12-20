@@ -2,7 +2,7 @@
 // - Guarda o app no celular para abrir sem internet.
 // - Versão nova NÃO entra sozinha: fica esperando até a pessoa tocar em "Atualizar" (mensagem "atualizar").
 // Ao publicar uma versão nova, mude VERSAO.
-const VERSAO = '1.0.1';
+const VERSAO = '1.0.2';
 const CACHE_APP = 'leitor-app-' + VERSAO;
 const ARQUIVOS = ['./', 'index.html', 'estilo.css', 'app.js', 'manifest.webmanifest', 'icone-192.png', 'icone-512.png'];
 
