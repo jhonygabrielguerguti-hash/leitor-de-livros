@@ -1,6 +1,1 @@
-{
-  "versao": "0.3.0",
-  "instalador": "https://github.com/jhonygabrielguerguti-hash/leitor-de-livros/releases/download/v0.3.0/LeitorDeLivros-0.3.0-instalador.exe",
-  "tamanho": 252758563,
-  "novidades": "Google Drive e app do celular, visual novo"
-}
+{"versao":"0.4.0","instalador":"https://github.com/jhonygabrielguerguti-hash/leitor-de-livros/releases/download/v0.4.0/LeitorDeLivros-0.4.0-instalador.exe","tamanho":252765016,"novidades":"Ler uma página por foto no celular; Desconectar não desliga mais o celular"}
