@@ -20,6 +20,20 @@ const tempo = s => { s = Math.max(0, Math.floor(s || 0)); const h = Math.floor(s
 const duracao = s => { if (!s) return ''; const h = Math.floor(s / 3600), m = Math.round(s % 3600 / 60); return h ? `${h} h ${m} min` : `${m} min`; };
 const mb = n => n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : Math.max(1, Math.round(n / 1e6)) + ' MB';
 
+// ícones (os mesmos do programa do computador)
+const ICONES = {
+  livros: '<path d="M4 19V5a2 2 0 0 1 2-2h3v18H6a2 2 0 0 1-2-2zM9 3h3v18H9M15 4.5l3-.8 3.5 15.4-3 .7z"/>',
+  fone: '<path d="M3 14v-2a9 9 0 0 1 18 0v2"/><path d="M21 15a3 3 0 0 1-3 3h-1v-6h1a3 3 0 0 1 3 3zM3 15a3 3 0 0 0 3 3h1v-6H6a3 3 0 0 0-3 3z"/>',
+  camera: '<path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/>',
+  pessoa: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  engrenagem: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+  busca: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  tocar: '<path d="M7 4v16l13-8z" fill="currentColor"/>',
+  pausar: '<path d="M7 4h3v16H7zM14 4h3v16h-3z" fill="currentColor"/>',
+};
+const icone = nome => `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONES[nome] || ''}</svg>`;
+document.querySelectorAll('[data-icone]').forEach(el => el.outerHTML = icone(el.dataset.icone));
+
 let temporizadorAviso;
 function aviso(texto, erro = false) {
   const el = $('#aviso'); el.textContent = texto; el.className = 'aviso' + (erro ? ' erro' : ''); el.hidden = false;
@@ -411,8 +425,8 @@ audio.addEventListener('timeupdate', () => { player.atualizar(); player.salvar(f
   if ('mediaSession' in navigator && audio.duration && navigator.mediaSession.setPositionState) {
     try { navigator.mediaSession.setPositionState({ duration: audio.duration, position: Math.min(audio.currentTime, audio.duration), playbackRate: audio.playbackRate }); } catch { }
   } });
-audio.addEventListener('play', () => player.atualizar());
-audio.addEventListener('pause', () => { player.atualizar(); player.salvar(true); });
+audio.addEventListener('play', () => { player.atualizar(); if ($('#estante')) desenhar(true); });
+audio.addEventListener('pause', () => { player.atualizar(); player.salvar(true); if ($('#estante')) desenhar(true); });
 audio.addEventListener('ended', () => {
   if (player.timerFimDoBloco) { player.cancelarTimer(); player.salvar(true); player.atualizar(); return; }
   player.proximo(1);
@@ -781,12 +795,21 @@ function retomarFotos() {
 // ------------------------------------------------------------------ telas
 
 function desenhar(soAtualizar = false) {
-  if (soAtualizar && document.activeElement && document.activeElement.tagName === 'INPUT') return;
+  if (soAtualizar && document.activeElement && ['INPUT', 'SELECT'].includes(document.activeElement.tagName)) return;
   const partes = location.hash.replace(/^#\/?/, '').split('/');
-  if (!conta()) return telaBoasVindas();
+  const logado = !!conta();
+  $('#menu').hidden = !logado;
+  document.body.classList.toggle('com-menu', logado);
+  if (!logado) return telaBoasVindas();
+  const rota = partes[0] === 'livro' ? 'biblioteca' : partes[0] || 'biblioteca';
+  document.querySelectorAll('#menu [data-rota]').forEach(a => a.classList.toggle('ativo', a.dataset.rota === rota));
   if (partes[0] === 'livro' && catalogos()[decodeURIComponent(partes[1])]) return telaLivro(decodeURIComponent(partes[1]));
   if (partes[0] === 'foto') return telaFoto();
-  telaBiblioteca();
+  if (partes[0] === 'ouvindo') return telaOuvindo();
+  // perfil e ajustes não mudam com o player: não redesenha (manteria a lista de velocidade fechando sozinha)
+  if (partes[0] === 'perfil') return soAtualizar && $('#sync-agora') ? null : telaPerfil();
+  if (partes[0] === 'configuracoes') return soAtualizar && $('#vel') ? null : telaConfiguracoes();
+  telaBiblioteca(soAtualizar);
 }
 
 function telaFoto() {
@@ -873,63 +896,146 @@ function telaBoasVindas() {
   $('#entrar').onclick = entrar;
 }
 
-function telaBiblioteca() {
-  const c = conta(), cats = Object.values(catalogos());
-  cats.sort((a, b) => (Date.parse(progressoLocal(b.slug)?.atualizado_em || 0) || 0) - (Date.parse(progressoLocal(a.slug)?.atualizado_em || 0) || 0)
-    || String(b.criado_em).localeCompare(String(a.criado_em)));
-  const ultimo = catalogos()[ler('ultimo', '')] || cats.find(x => progressoLocal(x.slug));
-  const primeiroNome = (c.nome || c.email).split(' ')[0];
-  $('#tela').innerHTML = `
-    <div class="cabecalho">
-      <div><div class="ola">Olá, ${esc(primeiroNome)}</div><h1>Sua biblioteca</h1>
-        <button class="sync" id="sync" style="background:none;border:0;padding:0"></button></div>
-      <button class="avatar" id="conta" aria-label="Conta">${esc((c.nome || c.email)[0].toUpperCase())}</button>
-    </div>
-    ${ultimo ? cartaoContinuar(ultimo) : ''}
-    ${cartaoFoto()}
-    <h2>Livros</h2>
-    <div class="livros">${cats.length ? cats.map(cartaoLivro).join('') :
-      `<div class="vazio cartao"><div class="grande">📚</div><p><b>Nenhum livro ainda</b></p>
-        <p class="pequeno" style="margin-top:6px">No computador, abra o seu perfil, clique em <b>Conectar ao Google</b> e adicione um livro. Ele aparece aqui sozinho.</p></div>`}</div>`;
-  atualizarSync();
-  $('#sync').onclick = () => sincronizar(true);
-  $('#ir-foto').onclick = () => { location.hash = '#/foto'; };
-  $('#conta').onclick = () => folha(`<h3>${esc(c.nome || '')}</h3><p>${esc(c.email)}</p><div class="opcoes">
-    <button id="f-sync">⟳ Sincronizar agora</button><button id="f-sair" style="color:var(--erro)">Sair da conta</button></div>`, f => {
-    $('#f-sync', f).onclick = () => { fecharFolha(); sincronizar(true); };
-    $('#f-sair', f).onclick = () => { fecharFolha(); sair(); };
-  });
-  document.querySelectorAll('[data-livro]').forEach(el => el.onclick = () => { location.hash = '#/livro/' + encodeURIComponent(el.dataset.livro); });
-  const cont = $('#continuar'); if (cont) cont.onclick = e => {
-    e.stopPropagation();
-    if (player.slug === cont.dataset.slug) return audio.paused ? audio.play() : audio.pause();
-    player.continuar(cont.dataset.slug);
-  };
+// ------------------------------------------------------------------ estante (igual à do programa do computador)
+
+function corDoLivro(titulo) {
+  let h = 0; for (const c of String(titulo)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return { cores: PALETAS[h % PALETAS.length], altura: 82 + h % 18 };
 }
 
-function cartaoContinuar(cat) {
-  const p = progressoLocal(cat.slug), pos = posicaoNoLivro(cat, p), total = cat.duracao_total || 1;
+function situacaoLivro(cat) {
+  const p = progressoLocal(cat.slug), total = cat.duracao_total || 0;
+  const pos = posicaoNoLivro(cat, p);
+  const terminado = !!p && cat.status === 'concluido' && total > 0 && pos >= total - 30;
+  return { p, pos, total, terminado, ouvido: total ? Math.min(1, pos / total) : 0 };
+}
+
+const IDIOMAS_CURTOS = { en: 'EN', es: 'ES', fr: 'FR', it: 'IT', de: 'DE' };
+
+function livroNaEstante(cat) {
+  const { cores: [a, b], altura } = corDoLivro(cat.titulo);
+  const s = situacaoLivro(cat);
+  const d = situacaoDownload(cat.slug), baixando = downloads[cat.slug];
   const tocando = player.slug === cat.slug && !audio.paused;
-  return `<div class="cartao destaque" data-livro="${esc(cat.slug)}">
-    ${capa(cat.titulo, 'p')}
-    <div class="texto"><div class="rotulo">Continuar ouvindo</div><b>${esc(cat.titulo)}</b>
-      <div class="pequeno suave">${p ? `Faltam ${duracao(Math.max(0, total - pos)) || 'poucos minutos'}` : 'Comece a ouvir'}</div>
-      <div class="barra"><div style="width:${100 * pos / total}%"></div></div></div>
-    <button class="redondo" id="continuar" data-slug="${esc(cat.slug)}" aria-label="Tocar">${tocando ? '❚❚' : '▶'}</button>
+  const selos = [
+    cat.traduzido_de ? `<span class="selo-capa">${esc(IDIOMAS_CURTOS[cat.traduzido_de] || cat.traduzido_de.toUpperCase())}→PT</span>` : '',
+    baixando ? `<span class="selo-capa">⬇ ${baixando.feitos}/${baixando.total}</span>` :
+      d.total && d.feitos === d.total ? '<span class="selo-capa" title="Baixado no celular">✓</span>' : '',
+  ].join('');
+  const gerado = cat.blocos_total ? cat.blocos.length / cat.blocos_total : 0;
+  const rodape = s.terminado ? '<span class="pilula-capa">✓ Ouvido</span>' :
+    !cat.blocos.length ? `<span class="pilula-capa"><span class="girando-mini"></span>${Math.round(gerado * 100)}%</span>` :
+    s.p ? `<div class="barra-capa"><div style="width:${Math.round(s.ouvido * 100)}%"></div></div>` : '';
+  return `<div class="livro-estante" data-livro="${esc(cat.slug)}" style="height:${altura}%;--a:${a};--b:${b}">
+    <div class="selos-capa">${selos}</div>
+    <span class="titulo-capa">${esc(cat.titulo)}</span>
+    <div class="rodape-capa">${rodape}</div>
+    ${cat.blocos.length ? `<button class="tocar-capa" data-tocar="${esc(cat.slug)}" aria-label="${tocando ? 'Pausar' : 'Tocar'}">${icone(tocando ? 'pausar' : 'tocar')}</button>` : ''}
   </div>`;
 }
 
-function cartaoLivro(cat) {
-  const p = progressoLocal(cat.slug), pos = posicaoNoLivro(cat, p), total = cat.duracao_total || 1;
-  const d = situacaoDownload(cat.slug), baixando = downloads[cat.slug];
-  const selo = baixando ? `<span class="selo parcial">⬇ Baixando ${baixando.feitos}/${baixando.total}</span>` :
-    d.total && d.feitos === d.total ? '<span class="selo">✓ Baixado</span>' :
-    d.feitos ? `<span class="selo parcial">${d.feitos}/${d.total} baixados</span>` : '';
-  const gerando = cat.status !== 'concluido' ? ` · gerando ${cat.blocos.length}/${cat.blocos_total}` : '';
-  return `<button class="livro" data-livro="${esc(cat.slug)}">${capa(cat.titulo, 'p')}
-    <div class="texto"><b>${esc(cat.titulo)}</b>
-      <div class="meta">${duracao(cat.duracao_total) || 'gerando áudio'}${gerando}${p ? ' · ' + Math.floor(100 * pos / total) + '% ouvido' : ''}</div>
-      ${p ? `<div class="barra"><div style="width:${100 * pos / total}%"></div></div>` : ''}${selo}</div></button>`;
+function telaBiblioteca(soAtualizar = false) {
+  const c = conta(), cats = Object.values(catalogos());
+  cats.sort((a, b) => (Date.parse(progressoLocal(b.slug)?.atualizado_em || 0) || 0) - (Date.parse(progressoLocal(a.slug)?.atualizado_em || 0) || 0)
+    || String(b.criado_em).localeCompare(String(a.criado_em)));
+  if (!soAtualizar || !$('#estante')) {
+    $('#tela').innerHTML = `
+      <div class="cabecalho">
+        <div><div class="ola">Olá, ${esc((c.nome || c.email).split(' ')[0])}</div><h1>Sua estante</h1>
+          <button class="sync" id="sync" style="background:none;border:0;padding:0"></button></div>
+        <button class="avatar" id="conta" aria-label="Perfil">${esc((c.nome || c.email)[0].toUpperCase())}</button>
+      </div>
+      <label class="busca">${icone('busca')}<input type="search" id="busca" placeholder="Buscar livro" autocomplete="off"></label>
+      <div class="pequeno suave" id="resumo-estante"></div>
+      <div id="estante" class="estante"></div>`;
+    $('#sync').onclick = () => sincronizar(true);
+    $('#conta').onclick = () => { location.hash = '#/perfil'; };
+    $('#busca').oninput = () => montarEstante(cats);
+  }
+  atualizarSync();
+  montarEstante(cats);
+}
+
+function montarEstante(cats) {
+  const el = $('#estante'); if (!el) return;
+  const f = ($('#busca')?.value || '').trim().toLowerCase();
+  const visiveis = cats.filter(x => !f || x.titulo.toLowerCase().includes(f));
+  const comSituacao = visiveis.map(cat => [cat, situacaoLivro(cat)]);
+  const grupos = [
+    ['Ouvindo agora', comSituacao.filter(([cat, s]) => s.p && !s.terminado && cat.blocos.length)],
+    ['Prontos para ouvir', comSituacao.filter(([cat, s]) => !s.p && cat.blocos.length)],
+    ['Preparando no computador', comSituacao.filter(([cat]) => !cat.blocos.length)],
+    ['Já ouvidos', comSituacao.filter(([, s]) => s.terminado)],
+  ].filter(([, lista]) => lista.length);
+  const resumo = $('#resumo-estante');
+  if (resumo) resumo.textContent = cats.length ? `${cats.length} ${cats.length === 1 ? 'livro' : 'livros'} · ${duracao(cats.reduce((t, x) => t + (x.duracao_total || 0), 0)) || 'gerando áudio'} de áudio` : '';
+  const html = !cats.length ?
+    `<div class="vazio estante-vazia"><div class="prateleira-vazia"></div><p><b>Sua estante está vazia.</b></p>
+      <p class="pequeno" style="margin-top:6px">No computador, abra o seu perfil, clique em <b>Conectar ao Google</b> e adicione um livro. Ele aparece aqui sozinho.</p></div>` :
+    !grupos.length ? `<div class="vazio">Nenhum livro com “${esc(f)}”.</div>` :
+    grupos.map(([nome, lista]) => `<section class="prateleira"><div class="nome-prateleira">${nome}<span>${lista.length}</span></div>
+      <div class="livros-prateleira">${lista.map(([cat]) => `<div class="vaga">${livroNaEstante(cat)}</div>`).join('')}</div></section>`).join('');
+  if (el.dataset.html === html) return;
+  el.dataset.html = html; el.innerHTML = html;
+  el.querySelectorAll('[data-livro]').forEach(x => x.onclick = () => { location.hash = '#/livro/' + encodeURIComponent(x.dataset.livro); });
+  el.querySelectorAll('[data-tocar]').forEach(x => x.onclick = ev => {
+    ev.stopPropagation();
+    const slug = x.dataset.tocar;
+    if (player.slug === slug) return audio.paused ? audio.play() : audio.pause();
+    player.continuar(slug);
+  });
+}
+
+// ------------------------------------------------------------------ ouvindo agora, perfil e ajustes
+
+function telaOuvindo() {
+  const ultimo = (player.slug && catalogos()[player.slug]) || catalogos()[ler('ultimo', '')] ||
+    Object.values(catalogos()).find(x => { const s = situacaoLivro(x); return s.p && !s.terminado; });
+  if (ultimo) return location.replace('#/livro/' + encodeURIComponent(ultimo.slug));
+  $('#tela').innerHTML = `<h1>Ouvindo agora</h1><div class="vazio cartao" style="margin-top:22px"><div class="grande">🎧</div>
+    <p><b>Nenhum livro em andamento.</b></p><p class="pequeno" style="margin-top:6px">Escolha um livro na <a href="#/">estante</a> e toque em ▶.</p></div>`;
+}
+
+function telaPerfil() {
+  const c = conta();
+  $('#tela').innerHTML = `
+    <h1>Perfil</h1>
+    <p class="suave pequeno" style="margin-top:6px">Os livros e o ponto onde parou vêm do Google Drive desta conta.</p>
+    <div class="cartao perfil-cartao">
+      <div class="avatar grande">${esc((c.nome || c.email)[0].toUpperCase())}</div>
+      <div style="flex:1;min-width:0"><b>${esc(c.nome || '')}</b><div class="pequeno suave" style="overflow-wrap:anywhere">${esc(c.email)}</div></div>
+    </div>
+    <h2>Google Drive</h2>
+    <div class="lista-ajustes cartao">
+      <div class="linha-ajuste"><div><b>Sincronização</b><div class="pequeno suave" id="sync-perfil"></div></div>
+        <button class="botao pequeno secundario" id="sync-agora">⟳ Agora</button></div>
+      <div class="linha-ajuste"><div><b>Sair da conta</b><div class="pequeno suave">Os áudios baixados continuam no celular.</div></div>
+        <button class="botao pequeno perigo" id="sair">Sair</button></div>
+    </div>`;
+  const s = $('#sync-perfil'); if (s) s.textContent = sync.ultimo ? 'Última: ' + new Date(sync.ultimo).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : 'Ainda não sincronizou';
+  $('#sync-agora').onclick = () => sincronizar(true);
+  $('#sair').onclick = async () => { if (await confirmar('Sair da conta?', 'Os áudios baixados continuam no celular.', 'Sair', true)) sair(); };
+}
+
+async function telaConfiguracoes() {
+  const vel = velocidade();
+  $('#tela').innerHTML = `
+    <h1>Ajustes</h1>
+    <p class="suave pequeno" style="margin-top:6px">Deste celular.</p>
+    <div class="lista-ajustes cartao" style="margin-top:22px">
+      <div class="linha-ajuste"><div><b>Velocidade de leitura</b><div class="pequeno suave">Também muda no player.</div></div>
+        <select id="vel">${[0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2].map(v => `<option value="${v}" ${v === vel ? 'selected' : ''}>${String(v).replace('.', ',')}×</option>`).join('')}</select></div>
+      <div class="linha-ajuste"><div><b>Espaço usado</b><div class="pequeno suave">Áudios baixados para ouvir sem internet.</div></div>
+        <span class="pilula" id="espaco">…</span></div>
+      <div class="linha-ajuste"><div><b>Versão do app</b><div class="pequeno suave">Atualiza só quando você toca em Atualizar.</div></div>
+        <span class="pilula" id="versao-app">…</span></div>
+    </div>
+    <p class="pequeno suave" style="margin-top:16px">Adicionar livros, traduzir e corrigir o texto ficam no programa do computador.</p>`;
+  $('#vel').onchange = e => { gravar('vel', +e.target.value); audio.playbackRate = +e.target.value; player.atualizar(); };
+  const est = await navigator.storage?.estimate?.().catch(() => null);
+  if ($('#espaco')) $('#espaco').textContent = est?.usage ? mb(est.usage) : '—';
+  const versao = await caches.keys().then(k => (k.find(n => n.startsWith('leitor-app-')) || '').replace('leitor-app-', '')).catch(() => '');
+  if ($('#versao-app')) $('#versao-app').textContent = versao || '—';
 }
 
 function telaLivro(slug) {
